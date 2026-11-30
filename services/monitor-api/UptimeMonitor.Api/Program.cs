@@ -27,6 +27,7 @@ app.MapGet("/", () => Results.Ok(new
 
 app.MapHealthChecks("/health");
 app.MapMonitorEndpoints();
+app.MapCheckResultEndpoints();
 
 app.Run();
 
