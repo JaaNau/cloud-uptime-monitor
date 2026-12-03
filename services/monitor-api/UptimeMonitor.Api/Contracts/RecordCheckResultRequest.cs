@@ -1,6 +1,6 @@
 namespace UptimeMonitor.Api.Contracts;
 
-public sealed record RecordCheckResultsRequest(
+public sealed record RecordCheckResultRequest(
     bool Success,
     int? StatusCode,
     long ResponseTimeMs,
