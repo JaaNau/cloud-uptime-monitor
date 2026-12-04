@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/services/" />
+  <Folder Name="/services/checker-worker/">
+    <Project Path="services/checker-worker/UptimeMonitor.Checker.Tests/UptimeMonitor.Checker.Tests.csproj" />
+    <Project Path="services/checker-worker/UptimeMonitor.Checker/UptimeMonitor.Checker.csproj" />
+  </Folder>
   <Folder Name="/services/monitor-api/">
     <Project Path="services/monitor-api/UptimeMonitor.Api.Tests/UptimeMonitor.Api.Tests.csproj" />
     <Project Path="services/monitor-api/UptimeMonitor.Api/UptimeMonitor.Api.csproj" />
