@@ -1,49 +1,50 @@
 using System.Diagnostics;
-using System.Net;
 using UptimeMonitor.Checker.Contracts;
-using Uptimeonitor.Checker.Models;
+using UptimeMonitor.Checker.Models;
 
 namespace UptimeMonitor.Checker.Services;
 
 public sealed class EndpointChecker(
     IHttpClientFactory httpClientFactory,
-    ILogger<EndpointChecker> logger
-)
+    ILogger<EndpointChecker> logger)
 {
     public async Task<EndpointCheckResult> CheckAsync(
         MonitorResponse monitor,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         var checkedAt = DateTimeOffset.UtcNow;
         var stopwatch = Stopwatch.StartNew();
 
-        using var timeoutSource = CancellationToken.CreateLinkedTokenSource(cancellationToken);
+        using var timeoutSource =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
 
         timeoutSource.CancelAfter(
-            TimeSpan.FromSeconds(monitor.TimeoutSeconds)
-        );
+            TimeSpan.FromSeconds(monitor.TimeoutSeconds));
 
         try
         {
-            var client = httpClientFactory.CreateClient("monitored-endpoints");
+            var client = httpClientFactory.CreateClient(
+                "monitored-endpoints");
 
             using var request = new HttpRequestMessage(
-            HttpMethod.Get, 
-            monitor.Url);
+                HttpMethod.Get,
+                monitor.Url);
 
             using var response = await client.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead,
-            timeoutSource.Token);  
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutSource.Token);
 
             stopwatch.Stop();
 
             var statusCode = (int)response.StatusCode;
-            var success = statusCode == monitor.ExpectedStatusCode;
+            var success =
+                statusCode == monitor.ExpectedStatusCode;
 
             return new EndpointCheckResult(
                 Success: success,
-                statusCode: statusCode,
+                StatusCode: statusCode,
                 ResponseTimeMs: stopwatch.ElapsedMilliseconds,
                 ErrorType:
                     success ? null : "unexpected_status",
@@ -53,20 +54,24 @@ public sealed class EndpointChecker(
                         : $"Expected HTTP "
                           + $"{monitor.ExpectedStatusCode} "
                           + $"but received HTTP {statusCode}.",
-                CheckedAt: checkedAt
-            );
+                CheckedAt: checkedAt);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
+            when (!cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
-            logger.LogWarning("Monitor {MonitorId} timed out after {TimeoutSeconds} seconds", 
-                monitor.Id, monitor.TimeoutSeconds);
+
+            logger.LogWarning(
+                "Monitor {MonitorId} timed out after {TimeoutSeconds} seconds",
+                monitor.Id,
+                monitor.TimeoutSeconds);
+
             return new EndpointCheckResult(
                 Success: false,
                 StatusCode: null,
                 ResponseTimeMs: stopwatch.ElapsedMilliseconds,
                 ErrorType: "timeout",
-                ErrorMessage: 
+                ErrorMessage:
                     $"Request timed out after "
                     + $"{monitor.TimeoutSeconds} seconds.",
                 CheckedAt: checkedAt);
@@ -74,7 +79,11 @@ public sealed class EndpointChecker(
         catch (HttpRequestException exception)
         {
             stopwatch.Stop();
-            logger.LogWarning(exception, "HTTP request failed for monitor {MonitorId}", monitor.Id);
+
+            logger.LogWarning(
+                exception,
+                "HTTP request failed for monitor {MonitorId}",
+                monitor.Id);
 
             return new EndpointCheckResult(
                 Success: false,
