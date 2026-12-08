@@ -12,109 +12,95 @@ public sealed class Worker(
     ILogger<Worker> logger)
     : BackgroundService
 {
-    private readonly CheckerOptions _options =
-        options.Value;
+  private readonly CheckerOptions _options =
+      options.Value;
 
-    protected override async Task ExecuteAsync(
-        CancellationToken stoppingToken)
+  protected override async Task ExecuteAsync(
+      CancellationToken stoppingToken)
+  {
+    logger.LogInformation(
+        "Checker Worker started");
+
+    using var timer = new PeriodicTimer(
+        TimeSpan.FromSeconds(
+            _options.PollingIntervalSeconds));
+
+    await RunCheckCycle(stoppingToken);
+
+    while (await timer.WaitForNextTickAsync(
+               stoppingToken))
     {
-        logger.LogInformation(
-            "Checker Worker started");
-
-        using var timer = new PeriodicTimer(
-            TimeSpan.FromSeconds(
-                _options.PollingIntervalSeconds));
-
-        await RunCheckCycle(stoppingToken);
-
-        while (await timer.WaitForNextTickAsync(
-                   stoppingToken))
-        {
-            await RunCheckCycle(stoppingToken);
-        }
+      await RunCheckCycle(stoppingToken);
     }
+  }
 
-    private async Task RunCheckCycle(
-        CancellationToken cancellationToken)
+  private async Task RunCheckCycle(
+      CancellationToken cancellationToken)
+  {
+    try
     {
-        try
-        {
-            var monitors =
-                await monitorApiClient.GetMonitorsAsync(
-                    cancellationToken);
+      var monitors =
+          await monitorApiClient.GetMonitorsAsync(
+              cancellationToken);
 
-            var dueMonitors = monitors
-                .Where(IsDue)
-                .ToArray();
+      var currentTime = DateTimeOffset.UtcNow;
 
-            logger.LogInformation(
-                "Found {DueMonitorCount} monitors due for checking",
-                dueMonitors.Length);
+      var dueMonitors = monitors
+          .Where(Monitor =>
+              MonitorScheduleService.IsDue(
+                  Monitor,
+                  currentTime
+              ))
+          .ToArray();
 
-            foreach (var monitor in dueMonitors)
-            {
-                await CheckMonitor(
-                    monitor,
-                    cancellationToken);
-            }
-        }
-        catch (OperationCanceledException)
-            when (cancellationToken.IsCancellationRequested)
-        {
-            // Normal service shutdown.
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(
-                exception,
-                "Checker cycle failed");
-        }
-    }
+      logger.LogInformation(
+          "Found {DueMonitorCount} monitors due for checking",
+          dueMonitors.Length);
 
-    private static bool IsDue(
-        MonitorResponse monitor)
-    {
-        if (!monitor.Enabled)
-        {
-            return false;
-        }
-
-        if (monitor.LastCheckedAt is null)
-        {
-            return true;
-        }
-
-        var nextCheckAt =
-            monitor.LastCheckedAt.Value.AddSeconds(
-                monitor.IntervalSeconds);
-
-        return nextCheckAt <= DateTimeOffset.UtcNow;
-    }
-
-    private async Task CheckMonitor(
-        MonitorResponse monitor,
-        CancellationToken cancellationToken)
-    {
-        logger.LogInformation(
-            "Checking monitor {MonitorId}: {MonitorName}",
-            monitor.Id,
-            monitor.Name);
-
-        var result = await endpointChecker.CheckAsync(
+      foreach (var monitor in dueMonitors)
+      {
+        await CheckMonitor(
             monitor,
             cancellationToken);
-
-        await monitorApiClient.RecordCheckResultAsync(
-            monitor.Id,
-            result,
-            cancellationToken);
-
-        logger.LogInformation(
-            "Monitor {MonitorId} completed with success={Success}, "
-            + "statusCode={StatusCode}, responseTimeMs={ResponseTimeMs}",
-            monitor.Id,
-            result.Success,
-            result.StatusCode,
-            result.ResponseTimeMs);
+      }
     }
+    catch (OperationCanceledException)
+        when (cancellationToken.IsCancellationRequested)
+    {
+      // Normal service shutdown.
+    }
+    catch (Exception exception)
+    {
+      logger.LogError(
+          exception,
+          "Checker cycle failed");
+    }
+  }
+
+  private async Task CheckMonitor(
+      MonitorResponse monitor,
+      CancellationToken cancellationToken)
+  {
+    logger.LogInformation(
+        "Checking monitor {MonitorId}: {MonitorName}",
+        monitor.Id,
+        monitor.Name);
+
+    var result = await endpointChecker.CheckAsync(
+        monitor,
+        cancellationToken);
+
+    await monitorApiClient.RecordCheckResultAsync(
+        monitor.Id,
+        result,
+        cancellationToken);
+
+    logger.LogInformation(
+        "Monitor {MonitorId} completed with success={Success}, "
+        + "statusCode={StatusCode}, responseTimeMs={ResponseTimeMs}",
+        monitor.Id,
+        result.Success,
+        result.StatusCode,
+        result.ResponseTimeMs);
+  }
 }

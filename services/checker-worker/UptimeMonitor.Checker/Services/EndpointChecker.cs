@@ -8,90 +8,90 @@ public sealed class EndpointChecker(
     IHttpClientFactory httpClientFactory,
     ILogger<EndpointChecker> logger)
 {
-    public async Task<EndpointCheckResult> CheckAsync(
-        MonitorResponse monitor,
-        CancellationToken cancellationToken)
+  public async Task<EndpointCheckResult> CheckAsync(
+      MonitorResponse monitor,
+      CancellationToken cancellationToken)
+  {
+    var checkedAt = DateTimeOffset.UtcNow;
+    var stopwatch = Stopwatch.StartNew();
+
+    using var timeoutSource =
+        CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+
+    timeoutSource.CancelAfter(
+        TimeSpan.FromSeconds(monitor.TimeoutSeconds));
+
+    try
     {
-        var checkedAt = DateTimeOffset.UtcNow;
-        var stopwatch = Stopwatch.StartNew();
+      var client = httpClientFactory.CreateClient(
+          "monitored-endpoints");
 
-        using var timeoutSource =
-            CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken);
+      using var request = new HttpRequestMessage(
+          HttpMethod.Get,
+          monitor.Url);
 
-        timeoutSource.CancelAfter(
-            TimeSpan.FromSeconds(monitor.TimeoutSeconds));
+      using var response = await client.SendAsync(
+          request,
+          HttpCompletionOption.ResponseHeadersRead,
+          timeoutSource.Token);
 
-        try
-        {
-            var client = httpClientFactory.CreateClient(
-                "monitored-endpoints");
+      stopwatch.Stop();
 
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                monitor.Url);
+      var statusCode = (int)response.StatusCode;
+      var success =
+          statusCode == monitor.ExpectedStatusCode;
 
-            using var response = await client.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                timeoutSource.Token);
-
-            stopwatch.Stop();
-
-            var statusCode = (int)response.StatusCode;
-            var success =
-                statusCode == monitor.ExpectedStatusCode;
-
-            return new EndpointCheckResult(
-                Success: success,
-                StatusCode: statusCode,
-                ResponseTimeMs: stopwatch.ElapsedMilliseconds,
-                ErrorType:
-                    success ? null : "unexpected_status",
-                ErrorMessage:
-                    success
-                        ? null
-                        : $"Expected HTTP "
-                          + $"{monitor.ExpectedStatusCode} "
-                          + $"but received HTTP {statusCode}.",
-                CheckedAt: checkedAt);
-        }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            stopwatch.Stop();
-
-            logger.LogWarning(
-                "Monitor {MonitorId} timed out after {TimeoutSeconds} seconds",
-                monitor.Id,
-                monitor.TimeoutSeconds);
-
-            return new EndpointCheckResult(
-                Success: false,
-                StatusCode: null,
-                ResponseTimeMs: stopwatch.ElapsedMilliseconds,
-                ErrorType: "timeout",
-                ErrorMessage:
-                    $"Request timed out after "
-                    + $"{monitor.TimeoutSeconds} seconds.",
-                CheckedAt: checkedAt);
-        }
-        catch (HttpRequestException exception)
-        {
-            stopwatch.Stop();
-
-            logger.LogWarning(
-                exception,
-                "HTTP request failed for monitor {MonitorId}",
-                monitor.Id);
-
-            return new EndpointCheckResult(
-                Success: false,
-                StatusCode: null,
-                ResponseTimeMs: stopwatch.ElapsedMilliseconds,
-                ErrorType: "http_request_error",
-                ErrorMessage: exception.Message,
-                CheckedAt: checkedAt);
-        }
+      return new EndpointCheckResult(
+          Success: success,
+          StatusCode: statusCode,
+          ResponseTimeMs: stopwatch.ElapsedMilliseconds,
+          ErrorType:
+              success ? null : "unexpected_status",
+          ErrorMessage:
+              success
+                  ? null
+                  : $"Expected HTTP "
+                    + $"{monitor.ExpectedStatusCode} "
+                    + $"but received HTTP {statusCode}.",
+          CheckedAt: checkedAt);
     }
+    catch (OperationCanceledException)
+        when (!cancellationToken.IsCancellationRequested)
+    {
+      stopwatch.Stop();
+
+      logger.LogWarning(
+          "Monitor {MonitorId} timed out after {TimeoutSeconds} seconds",
+          monitor.Id,
+          monitor.TimeoutSeconds);
+
+      return new EndpointCheckResult(
+          Success: false,
+          StatusCode: null,
+          ResponseTimeMs: stopwatch.ElapsedMilliseconds,
+          ErrorType: "timeout",
+          ErrorMessage:
+              $"Request timed out after "
+              + $"{monitor.TimeoutSeconds} seconds.",
+          CheckedAt: checkedAt);
+    }
+    catch (HttpRequestException exception)
+    {
+      stopwatch.Stop();
+
+      logger.LogWarning(
+          exception,
+          "HTTP request failed for monitor {MonitorId}",
+          monitor.Id);
+
+      return new EndpointCheckResult(
+          Success: false,
+          StatusCode: null,
+          ResponseTimeMs: stopwatch.ElapsedMilliseconds,
+          ErrorType: "http_request_error",
+          ErrorMessage: exception.Message,
+          CheckedAt: checkedAt);
+    }
+  }
 }
