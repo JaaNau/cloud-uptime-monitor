@@ -1,4 +1,4 @@
-services: 
+services:
   postgres:
     image: postgres:17-alpine
     container_name: uptime-monitor-postgres
@@ -8,12 +8,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
-    ports:
-      - "127.0.0.1:5432:5432"
-
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    
+
     healthcheck:
       test:
         - CMD-SHELL
@@ -21,6 +18,64 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 5s
+
+    restart: unless-stopped
+
+  monitor-api:
+    build:
+      context: .
+      dockerfile: services/monitor-api/UptimeMonitor.Api/Dockerfile
+
+    container_name: uptime-monitor-api
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__MonitorDatabase: >-
+        Host=postgres;
+        Port=5432;
+        Database=${POSTGRES_DB};
+        Username=${POSTGRES_USER};
+        Password=${POSTGRES_PASSWORD}
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --show-error
+        - http://localhost:8080/health
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+    restart: unless-stopped
+
+  checker-worker:
+    build:
+      context: .
+      dockerfile: services/checker-worker/UptimeMonitor.Checker/Dockerfile
+
+    container_name: uptime-monitor-checker
+
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      MonitorApi__BaseUrl: http://monitor-api:8080
+      Checker__PollingIntervalSeconds: 5
+      Checker__MaximumConcurrentChecks: 5
+
+    depends_on:
+      monitor-api:
+        condition: service_healthy
 
     restart: unless-stopped
 

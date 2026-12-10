@@ -7,15 +7,34 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 
-builder.Services.AddDbContext<MonitorDbContext>((serviceProvider, options) =>
-{
-  var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  var connectionString = configuration.GetConnectionString("MonitorDatabase")
-  ?? throw new InvalidOperationException("Connection string 'MonitorDatabase' is missing.");
-  options.UseNpgsql(connectionString);
-});
+var monitorDatabaseConnectionString =
+    builder.Configuration.GetConnectionString(
+        "MonitorDatabase");
+
+builder.Services.AddDbContext<MonitorDbContext>(
+    options =>
+    {
+      if (!string.IsNullOrWhiteSpace(
+              monitorDatabaseConnectionString))
+      {
+        options.UseNpgsql(
+            monitorDatabaseConnectionString);
+      }
+    });
 
 var app = builder.Build();
+
+if (!string.IsNullOrWhiteSpace(
+        monitorDatabaseConnectionString))
+{
+  using var scope = app.Services.CreateScope();
+
+  var database =
+      scope.ServiceProvider
+          .GetRequiredService<MonitorDbContext>();
+
+  await database.Database.MigrateAsync();
+}
 
 app.UseExceptionHandler();
 
