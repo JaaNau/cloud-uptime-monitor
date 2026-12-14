@@ -205,3 +205,61 @@ jobs:
           down
           --volumes
           --remove-orphans
+  
+  container-security:
+    name: Scan container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: monitor-api
+            image: uptime-monitor-api
+            dockerfile: services/monitor-api/UptimeMonitor.Api/Dockerfile
+          
+          - service: checker-worker
+            image: uptime-monitor-checker
+            dockerfile: services/checker-worker/UptimeMonitor.Checker/Dockerfile
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Build container image
+        run: |
+          docker build \
+            --file "${{ matrix.dockerfile }}" \
+            --tag "${{ matrix.image }}:ci" \
+            .
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: "${{ matrix.image }}:ci"
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "HIGH,CRITICAL"
+
+      - name: Generate CycloneDX SBOM
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: "${{ matrix.image }}:ci"
+          format: cyclonedx
+          output: "${{ matrix.image }}-sbom.cdx.json"
+          exit-code: "0"
+      
+      - name: Upload SBOM artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: "${{ matrix.image }}-sbom"
+          path: "${{ matrix.image }}-sbom.cdx.json"
+          if-no-files-found: error
+          retention-days: 14
